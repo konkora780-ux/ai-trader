@@ -26,8 +26,8 @@ def save(path, state):
 def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1):
     """1日分を進める。新しくできた約定・注文の説明文のリストを返す。"""
     events = []
-    if state["last_date"] == today:
-        return events  # 同じ日に2回動いても二重に売買しない
+    if state["last_date"] and today <= state["last_date"]:
+        return events  # 同じ日に2回動いても、古い日に戻っても二重に売買しない
     cost = cost_pct / 100
 
     # 1. 前日の注文を今日の始値で約定

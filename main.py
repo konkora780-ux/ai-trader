@@ -39,14 +39,21 @@ def main():
     back = int(sys.argv[sys.argv.index("--days-back") + 1]) if "--days-back" in sys.argv else 0
     prices, opens, volumes = (data.sample_ohlc(codes, years, days_back=back) if sample
                      else data.fetch_prices(codes, years))
+    if not sample:
+        # 取引時間中（15:40より前）の今日の値段は途中経過なので使わない
+        now = datetime.now(JST)
+        cutoff = now.date() if (now.hour, now.minute) >= (15, 40) else now.date() - timedelta(days=1)
+        keep = [d.date() <= cutoff for d in prices.index]
+        prices, opens, volumes = prices[keep], opens[keep], volumes[keep]
+        print(f"株価データの最新日: {prices.index[-1].date()}（実行時刻 {now:%Y-%m-%d %H:%M} 日本時間）")
     start = prices.index[-1] - timedelta(days=365 * years)
 
     # 新しい取引日の値段がまだ無い（休場日・すでに処理済み）なら何もしない。
     # 「今日の日付」で比べると、GitHubの実行が遅れて日付をまたいだときに平日まで休んでしまうため、
-    # 仮想売買の記録（最後に処理した日）と比べる。
+    # 仮想売買の記録（最後に処理した日）と比べる。古い日付に戻って処理し直すこともしない。
     latest = prices.index[-1].strftime("%Y-%m-%d")
     done = paper.load(paper_path, 0, "", 1).get("last_date") if paper_path.exists() else None
-    if not sample and "--always" not in sys.argv and latest == done:
+    if not sample and "--always" not in sys.argv and done and latest <= done:
         print(f"最新の取引日（{latest}）はすでに処理済み、または東証が休みのため、判定・仮想売買・通知を休みます。")
         return
 

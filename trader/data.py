@@ -8,7 +8,10 @@ def fetch_prices(codes, years):
     import yfinance as yf
 
     tickers = [f"{c}.T" for c in codes]  # 東証銘柄は末尾に .T をつける
-    raw = yf.download(tickers, period=f"{years + 1}y", auto_adjust=True,
+    # 期間は「開始日〜明日」で指定する（「4y」のような期間指定だと、夜中に最新日が抜けることがあったため）
+    tomorrow = (pd.Timestamp.now(tz="Asia/Tokyo") + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    begin = (pd.Timestamp.now(tz="Asia/Tokyo") - pd.Timedelta(days=365 * (years + 1))).strftime("%Y-%m-%d")
+    raw = yf.download(tickers, start=begin, end=tomorrow, auto_adjust=True,
                       progress=False, group_by="column", threads=False)
     out = []
     for col in ("Close", "Open", "Volume"):
