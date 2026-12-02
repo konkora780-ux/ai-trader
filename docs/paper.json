@@ -1,27 +1,28 @@
 {
  "start_date": "2026-11-20",
  "capital": 1000000,
- "cash": 800036.236,
+ "cash": 403301.89800000004,
  "positions": {
   "2222": {
    "name": "寿スピリッツ",
    "shares": 72,
    "buy_price": 2774.5,
    "buy_date": "2026-11-25"
+  },
+  "2501": {
+   "name": "サッポロビール",
+   "shares": 94,
+   "buy_price": 2111.0,
+   "buy_date": "2026-12-02"
+  },
+  "3391": {
+   "name": "ツルハホールディングス",
+   "shares": 84,
+   "buy_price": 2356.0,
+   "buy_date": "2026-12-02"
   }
  },
- "pending": [
-  {
-   "side": "buy",
-   "code": "2501",
-   "reason": "買いサイン"
-  },
-  {
-   "side": "buy",
-   "code": "3391",
-   "reason": "買いサイン"
-  }
- ],
+ "pending": [],
  "trades": [],
  "equity": [
   {
@@ -53,9 +54,14 @@
    "date": "2026-12-01",
    "value": 999260,
    "bench": 1064215
+  },
+  {
+   "date": "2026-12-02",
+   "value": 1021361,
+   "bench": 1066546
   }
  ],
- "last_date": "2026-12-01",
+ "last_date": "2026-12-02",
  "bench_units": 2589.3318705125453,
  "ai_log": []
 }
