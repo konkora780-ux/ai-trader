@@ -10,7 +10,18 @@
    "buy_date": "2026-11-25"
   }
  },
- "pending": [],
+ "pending": [
+  {
+   "side": "buy",
+   "code": "2501",
+   "reason": "買いサイン"
+  },
+  {
+   "side": "buy",
+   "code": "3391",
+   "reason": "買いサイン"
+  }
+ ],
  "trades": [],
  "equity": [
   {
@@ -37,9 +48,14 @@
    "date": "2026-11-30",
    "value": 998144,
    "bench": 1056188
+  },
+  {
+   "date": "2026-12-01",
+   "value": 999260,
+   "bench": 1064215
   }
  ],
- "last_date": "2026-11-30",
+ "last_date": "2026-12-01",
  "bench_units": 2589.3318705125453,
  "ai_log": []
 }
