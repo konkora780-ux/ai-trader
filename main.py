@@ -14,7 +14,7 @@ from inspect import signature
 
 import yaml
 
-from trader import backtest, data, judge, notify, paper, report
+from trader import backtest, data, journal, judge, notify, paper, report
 from trader.strategies import STRATEGIES, atr_values
 
 ROOT = Path(__file__).parent
@@ -39,7 +39,7 @@ def main():
         names.setdefault(c, p["name"])
     pend = paper.load(paper_path, 0, "", 1)["pending"] if paper_path.exists() else []
     codes = list(dict.fromkeys([str(s["code"]) for s in stocks] + list(held) + [o["code"] for o in pend]
-                               + [paper.BENCH]))
+                               + [paper.BENCH, journal.NIKKEI]))
     back = int(sys.argv[sys.argv.index("--days-back") + 1]) if "--days-back" in sys.argv else 0
     prices, opens, volumes, highs, lows = (data.sample_ohlc(codes, years, days_back=back, hl=True) if sample
                                            else data.fetch_prices(codes, years, hl=True))
@@ -72,7 +72,7 @@ def main():
         rows = []
         sells[key] = set()
         for code in codes:
-            if code == paper.BENCH:
+            if code in (paper.BENCH, journal.NIKKEI):
                 continue
             if code not in prices or prices[code].dropna().empty:
                 print(f"{code} の株価が取れませんでした。コードを確認してください。")
@@ -108,6 +108,9 @@ def main():
     state = paper.load(paper_path, cfg["paper"]["capital"], day, last_close[paper.BENCH])
     events = paper.step(state, day, last_close, last_open, combined, names, cfg["paper"],
                         atr=atr, rule=cfg["strategies"][0], sells=sells)
+    # 取引の記録：買った・売ったときの様子を書き足し、全取引を表（CSV）に書き出す
+    journal.fill(state, prices, volumes, highs, lows)
+    journal.write_csv(state["trades"], docs / ("trades_sample.csv" if sample else "trades.csv"))
     alerts = judge.lines(cfg, stocks, names, state, combined, prices, volumes, atr)
     state.setdefault("ai_log", []).extend(ai_log)
     state["ai_log"] = state["ai_log"][-30:]
