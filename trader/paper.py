@@ -66,11 +66,15 @@ def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1, atr=Non
             pos = state["positions"].pop(code)
             state["cash"] += pos["shares"] * price * (1 - cost)
             pnl = (price * (1 - cost) / (pos["buy_price"] * (1 + cost)) - 1) * 100
+            yen = pos["shares"] * (price * (1 - cost) - pos["buy_price"] * (1 + cost))
+            # 買ったときの様子（entry）も引き継ぐ。売ったときの様子などは journal.fill が書き足す
             state["trades"].append({"code": code, "name": pos["name"], "shares": pos["shares"],
                                     "buy_date": pos["buy_date"], "buy_price": pos["buy_price"],
                                     "sell_date": today, "sell_price": price, "pnl_pct": round(pnl, 2),
-                                    "reason": order["reason"]})
-            events.append(f"🟠売った {pos['name']} {pos['shares']}株 @{price:,.0f}円（{pnl:+.1f}%・{order['reason']}）")
+                                    "pnl_yen": round(yen), "reason": order["reason"],
+                                    "rule": pos.get("rule", "pullback"), "stop": pos.get("stop"),
+                                    **({"entry": pos["entry"]} if "entry" in pos else {})})
+            events.append(f"🟠売った {pos['name']} {pos['shares']}株 @{price:,.0f}円（{yen:+,.0f}円・{pnl:+.1f}%・{order['reason']}）")
     state["pending"] = []
 
     # 2. 翌営業日の注文を決める
