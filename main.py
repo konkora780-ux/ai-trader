@@ -38,7 +38,9 @@ def main():
     for c, p in held.items():
         names.setdefault(c, p["name"])
     pend = paper.load(paper_path, 0, "", 1)["pending"] if paper_path.exists() else []
-    codes = list(dict.fromkeys([str(s["code"]) for s in stocks] + list(held) + [o["code"] for o in pend]
+    # 過去の買いサインで、その後の値動きをまだ記録できていない銘柄も取る
+    waiting = journal.waiting_codes(paper.load(paper_path, 0, "", 1)) if paper_path.exists() else []
+    codes = list(dict.fromkeys([str(s["code"]) for s in stocks] + list(held) + [o["code"] for o in pend] + waiting
                                + [paper.BENCH, journal.NIKKEI]))
     back = int(sys.argv[sys.argv.index("--days-back") + 1]) if "--days-back" in sys.argv else 0
     prices, opens, volumes, highs, lows = (data.sample_ohlc(codes, years, days_back=back, hl=True) if sample
@@ -111,6 +113,10 @@ def main():
     # 取引の記録：買った・売ったときの様子を書き足し、全取引を表（CSV）に書き出す
     journal.fill(state, prices, volumes, highs, lows)
     journal.write_csv(state["trades"], docs / ("trades_sample.csv" if sample else "trades.csv"))
+    # 買いサインはすべて（見送った分も）記録し、その後の値動きを書き足す
+    journal.log_signals(state, day, combined, names, cfg["strategies"][0], prices, volumes, highs, lows)
+    journal.fill_signals(state, prices)
+    journal.write_signals_csv(state["signals"], docs / ("signals_sample.csv" if sample else "signals.csv"))
     alerts = judge.lines(cfg, stocks, names, state, combined, prices, volumes, atr)
     state.setdefault("ai_log", []).extend(ai_log)
     state["ai_log"] = state["ai_log"][-30:]

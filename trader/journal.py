@@ -145,3 +145,59 @@ def write_csv(trades, path):
         w.writerow([h for h, _ in COLUMNS])
         for t in trades:
             w.writerow(["" if (v := get(t)) is None else v for _, get in COLUMNS])
+
+
+# ---------------------------------------------------------------------------
+# 買いサインの記録：実際に買った分だけでは件数が少なく、ルールの良し悪しを決めにくい。
+# そこで、買いサインが出た銘柄はすべて（上限で見送った分も）記録し、その後5・10・20営業日で
+# 値段がどう動いたかを書き足す。「どんな様子のときのサインが当たりやすいか」を調べる材料にする。
+SIGNAL_COLUMNS = [("サインの日", "date"), ("銘柄コード", "code"), ("銘柄名", "name"), ("ルール", "rule"),
+                  ("どうしたか", "action"), ("5日後(%)", "r5"), ("10日後(%)", "r10"), ("20日後(%)", "r20"),
+                  ("20日間の最高(%)", "best20"), ("20日間の最低(%)", "worst20")]
+
+
+def log_signals(state, day, buys, names, rule, prices, volumes, highs, lows):
+    """今日の買いサインを全部記録する（同じ日・同じ銘柄は1回だけ）。"""
+    log = state.setdefault("signals", [])
+    seen = {(s["date"], s["code"]) for s in log}
+    pend = {o["code"] for o in state["pending"] if o["side"] == "buy"}
+    d = prices.index[-1]
+    for code, sig in buys.items():
+        if sig != 1 or (day, code) in seen:
+            continue
+        action = ("買う（翌朝）" if code in pend else
+                  "すでに保有" if code in state["positions"] else "上限で見送り")
+        log.append({"date": day, "code": code, "name": names.get(code, code), "rule": RULES.get(rule, rule),
+                    "action": action, "snap": snapshot(code, d, prices, volumes, highs, lows)})
+
+
+def waiting_codes(state):
+    """その後の値動きをまだ書き足せていないサインの銘柄（値段を取りに行く必要がある）。"""
+    return [s["code"] for s in state.get("signals", []) if s.get("r20") is None][-60:]
+
+
+def fill_signals(state, prices):
+    """サインの日の終値から、5・10・20営業日後の終値がどれだけ動いたかを書き足す。"""
+    for s in state.get("signals", []):
+        if s.get("r20") is not None or s["code"] not in prices:
+            continue
+        c = prices[s["code"]].dropna()
+        after = c[c.index >= pd.Timestamp(s["date"])]
+        if after.empty or after.index[0] != pd.Timestamp(s["date"]):
+            continue
+        base = after.iloc[0]
+        for n in (5, 10, 20):
+            if len(after) > n:
+                s[f"r{n}"] = _gap(after.iloc[n], base)
+        win = after.iloc[1:21]
+        if len(win):
+            s["best20"], s["worst20"] = _gap(win.max(), base), _gap(win.min(), base)
+
+
+def write_signals_csv(signals, path):
+    with path.open("w", encoding="utf-8-sig", newline="") as f:
+        w = csv.writer(f)
+        w.writerow([h for h, _ in SIGNAL_COLUMNS] + [h for h, _ in SNAP[1:]])
+        for s in signals:
+            w.writerow(["" if s.get(k) is None else s.get(k) for _, k in SIGNAL_COLUMNS]
+                       + ["" if (v := _yn((s.get("snap") or {}).get(k))) is None else v for _, k in SNAP[1:]])

@@ -119,8 +119,15 @@ def _journal(state):
             f"<td>{_num((p.get('entry') or {}).get('atr'), '%')}</td></tr>" for p in state["positions"].values())
         out.append(f"<p>今持っている銘柄を買ったときの様子（売ったら上の記録に移ります）</p><div class='scroll'><table>"
                    f"<tr><th>銘柄</th><th>買った日</th><th>様子</th><th>20日平均との差</th><th>ATR</th></tr>{rows}</table></div>")
+    sig = state.get("signals", [])
+    done = [x for x in sig if x.get("r20") is not None]
+    hit = sum(1 for x in done if x["r20"] > 0)
+    out.append(f"<p>買いサインは、上限で見送った分も含めて全部記録し、その後5・10・20営業日の値動きを追っています"
+               f"（これまで{len(sig)}件、20日たった{len(done)}件のうち上がったのは"
+               f"{f'{hit}件（{hit / len(done) * 100:.0f}%）' if done else '—'}）。</p>")
     out.append("<p>全部の項目（買い時・売り時のRSI、平均線との差、出来高、地合いなど約50項目）は "
-               "<a href='trades.csv' download>取引の記録（CSV）</a> をダウンロードすると、Excelで見られます。</p></div>")
+               "<a href='trades.csv' download>取引の記録（CSV）</a>、買いサインの記録は "
+               "<a href='signals.csv' download>買いサインの記録（CSV）</a> をダウンロードすると、Excelで見られます。</p></div>")
     return "".join(out)
 
 
