@@ -10,10 +10,12 @@ import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from inspect import signature
+
 import yaml
 
-from trader import backtest, data, notify, paper, report, scoring
-from trader.strategies import STRATEGIES
+from trader import backtest, data, judge, notify, paper, report
+from trader.strategies import STRATEGIES, atr_values
 
 ROOT = Path(__file__).parent
 JST = timezone(timedelta(hours=9))
@@ -35,16 +37,18 @@ def main():
     held = paper.load(paper_path, 0, "", 1)["positions"] if paper_path.exists() else {}
     for c, p in held.items():
         names.setdefault(c, p["name"])
-    codes = list(dict.fromkeys([str(s["code"]) for s in stocks] + list(held) + [paper.BENCH]))
+    pend = paper.load(paper_path, 0, "", 1)["pending"] if paper_path.exists() else []
+    codes = list(dict.fromkeys([str(s["code"]) for s in stocks] + list(held) + [o["code"] for o in pend]
+                               + [paper.BENCH]))
     back = int(sys.argv[sys.argv.index("--days-back") + 1]) if "--days-back" in sys.argv else 0
-    prices, opens, volumes = (data.sample_ohlc(codes, years, days_back=back) if sample
-                     else data.fetch_prices(codes, years))
+    prices, opens, volumes, highs, lows = (data.sample_ohlc(codes, years, days_back=back, hl=True) if sample
+                                           else data.fetch_prices(codes, years, hl=True))
     if not sample:
         # 取引時間中（15:40より前）の今日の値段は途中経過なので使わない
         now = datetime.now(JST)
         cutoff = now.date() if (now.hour, now.minute) >= (15, 40) else now.date() - timedelta(days=1)
         keep = [d.date() <= cutoff for d in prices.index]
-        prices, opens, volumes = prices[keep], opens[keep], volumes[keep]
+        prices, opens, volumes, highs, lows = (x[keep] for x in (prices, opens, volumes, highs, lows))
         print(f"株価データの最新日: {prices.index[-1].date()}（実行時刻 {now:%Y-%m-%d %H:%M} 日本時間）")
     start = prices.index[-1] - timedelta(days=365 * years)
 
@@ -57,11 +61,16 @@ def main():
         print(f"最新の取引日（{latest}）はすでに処理済み、または東証が休みのため、判定・仮想売買・通知を休みます。")
         return
 
-    results, alerts, combined, ai_log = [], [], {}, []
-    for key in cfg["strategies"]:
+    results, combined, sells, ai_log = [], {}, {}, []
+    # 持っている銘柄は「買ったときのルール」の売りサインで売る。切り替え前に買った銘柄・出した注文は押し目買いのルール
+    used = [p.get("rule", "pullback") for p in held.values()] + \
+        [o.get("rule", "pullback") for o in pend if o["side"] == "buy"]
+    keys = list(dict.fromkeys(cfg["strategies"] + used))
+    for key in keys:
         title, func = STRATEGIES[key]
         params = cfg.get("params", {}).get(key, {})
         rows = []
+        sells[key] = set()
         for code in codes:
             if code == paper.BENCH:
                 continue
@@ -69,32 +78,37 @@ def main():
                 print(f"{code} の株価が取れませんでした。コードを確認してください。")
                 continue
             close = prices[code].dropna()
-            sig = func(close, **params)
+            extra = {"volume": volumes[code].reindex(close.index)} if "volume" in signature(func).parameters else {}
+            sig = func(close, **params, **extra)
             today = int(sig.iloc[-1]) if sig.index[-1] == prices.index[-1] else 0
-            if today:
-                combined[code] = -1 if -1 in (today, combined.get(code)) else 1
+            if today == -1:
+                sells[key].add(code)
+            if key not in cfg["strategies"]:
+                continue  # 切り替え前のルールは、持っている銘柄の売り判定だけに使う
+            if today == 1:
+                combined[code] = 1
             if code not in names or code in held and code not in [str(s["code"]) for s in stocks]:
                 continue  # 監視対象外の保有銘柄は、仮想売買の判定だけに使う
             bt = backtest.run(close[close.index >= start], sig, cfg["backtest"]["budget"])
             rows.append({"code": code, "name": names[code], "price": close.iloc[-1],
                          "signal": today, "bt": bt, "close": close})
-            if today != 0:
-                alerts.append(f"{'🔴買い' if today == 1 else '🔵売り'} {names[code]}（{code}）"
-                              f" {close.iloc[-1]:,.0f}円 [{title}]")
-            if today == 1 and paper.BENCH in prices:
-                m = prices[paper.BENCH].dropna()
-                pts, ok, ng = scoring.explain_today(close, volumes[code].reindex(close.index),
-                                                    m > m.rolling(75).mean())
-                alerts.append(f"　📊プロ目線の点数 {pts}/5　◎{'・'.join(ok) or 'なし'}"
-                              f"　△{'・'.join(ng) or 'なし'}")
-        results.append((title, rows))
+        if key in cfg["strategies"]:
+            results.append((title, rows))
+
+    # 今日の判断（買い・売り・保有継続・様子見）と、買うときの損切りの幅（ATR）
+    atr = {}
+    for code in codes:
+        if code in prices and not prices[code].dropna().empty:
+            atr[code] = float(atr_values(prices[code], highs[code], lows[code]).iloc[-1])
 
     # 仮想売買
     day = prices.index[-1].strftime("%Y-%m-%d")
     last_close = prices.iloc[-1].to_dict()
     last_open = opens.iloc[-1].to_dict()
     state = paper.load(paper_path, cfg["paper"]["capital"], day, last_close[paper.BENCH])
-    events = paper.step(state, day, last_close, last_open, combined, names, cfg["paper"])
+    events = paper.step(state, day, last_close, last_open, combined, names, cfg["paper"],
+                        atr=atr, rule=cfg["strategies"][0], sells=sells)
+    alerts = judge.lines(cfg, stocks, names, state, combined, prices, volumes, atr)
     state.setdefault("ai_log", []).extend(ai_log)
     state["ai_log"] = state["ai_log"][-30:]
     paper.save(paper_path, state)
@@ -105,7 +119,7 @@ def main():
     print(f"結果画面を作りました: {out}")
 
     if alerts or events or not cfg["notify"]["only_when_signal"] or "--always" in sys.argv:
-        body = "\n".join(alerts) if alerts else "今日はサインがありません。"
+        body = "\n".join(alerts)
         extra = ("\n\n【仮想売買】\n" + "\n".join(events)) if events else "\n"
         notify.send_line(f"📈 AIトレーダー {updated}\n{body}{extra}\n{paper.summary(state)}")
     else:

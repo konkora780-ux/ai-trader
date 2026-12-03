@@ -23,8 +23,22 @@ def save(path, state):
     path.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1):
-    """1日分を進める。新しくできた約定・注文の説明文のリストを返す。"""
+LEGACY_STOP = 10  # 押し目買いのルールで買った銘柄の損切り（%）
+
+
+def stop_price(price, atr, pcfg):
+    """損切りの値段。ATR（普段の1日の値動き）×stop_atr だけ下。ただし買値から stop_loss% より深くはしない。"""
+    floor = price * (1 - pcfg["stop_loss"] / 100)
+    if pcfg.get("stop_atr") and atr and atr == atr:
+        return max(price - pcfg["stop_atr"] * atr, floor)
+    return floor
+
+
+def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1, atr=None, rule="breakout", sells=None):
+    """1日分を進める。新しくできた約定・注文の説明文のリストを返す。
+    atr：銘柄ごとの今日のATR（買う注文に記録し、約定したら損切りの値段を決める）。rule：今使っている売買ルール名。
+    sells：{ルール名: 今日売りサインが出た銘柄の集まり}。持っている銘柄は、買ったときのルールの売りサインで売る。"""
+    atr = atr or {}
     events = []
     if state["last_date"] and today <= state["last_date"]:
         return events  # 同じ日に2回動いても、古い日に戻っても二重に売買しない
@@ -42,8 +56,12 @@ def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1):
             n = int(min(slot, state["cash"]) // (price * (1 + cost)))
             if n > 0:
                 state["cash"] -= n * price * (1 + cost)
-                state["positions"][code] = {"name": name, "shares": n, "buy_price": price, "buy_date": today}
-                events.append(f"🟢買った {name} {n}株 @{price:,.0f}円")
+                r = order.get("rule", "pullback")  # 切り替え前に出した注文は押し目買いのルール
+                stop = (stop_price(price, order.get("atr"), pcfg) if r != "pullback"
+                        else price * (1 - LEGACY_STOP / 100))
+                state["positions"][code] = {"name": name, "shares": n, "buy_price": price, "buy_date": today,
+                                            "rule": r, "stop": round(stop, 1)}
+                events.append(f"🟢買った {name} {n}株 @{price:,.0f}円（損切りライン {stop:,.0f}円）")
         elif order["side"] == "sell" and code in state["positions"]:
             pos = state["positions"].pop(code)
             state["cash"] += pos["shares"] * price * (1 - cost)
@@ -61,11 +79,13 @@ def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1):
         if price is None or price != price:
             continue
         change = (price / pos["buy_price"] - 1) * 100
+        pos.setdefault("rule", "pullback")  # 切り替え前に買った銘柄
+        pos.setdefault("stop", round(pos["buy_price"] * (1 - LEGACY_STOP / 100), 1))
         reason = None
-        if signals.get(code) == -1:
-            reason = "売りサイン"
-        elif pcfg["stop_loss"] and change <= -pcfg["stop_loss"]:
-            reason = f"損切り{pcfg['stop_loss']}%"
+        if (code in sells.get(pos["rule"], ())) if sells is not None else signals.get(code) == -1:
+            reason = {"breakout": "売りサイン（20日平均割れ）", "pullback": "売りサイン（RSI75超え）"}.get(pos["rule"], "売りサイン")
+        elif price <= pos["stop"]:
+            reason = f"損切り（{change:+.1f}%）"
         elif pcfg["take_profit"] and change >= pcfg["take_profit"]:
             reason = f"利益確定{pcfg['take_profit']}%"
         if reason:
@@ -73,7 +93,8 @@ def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1):
     holding = len(state["positions"]) - sum(1 for o in state["pending"] if o["side"] == "sell")
     for code, sig in signals.items():
         if sig == 1 and code not in state["positions"] and holding < pcfg["max_positions"]:
-            state["pending"].append({"side": "buy", "code": code, "reason": "買いサイン"})
+            state["pending"].append({"side": "buy", "code": code, "reason": "買いサイン", "rule": rule,
+                                     "atr": round(atr[code], 2) if atr.get(code) == atr.get(code) and code in atr else None})
             holding += 1
     for o in state["pending"]:
         word = "買い" if o["side"] == "buy" else "売り"

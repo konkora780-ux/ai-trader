@@ -58,8 +58,8 @@ def _paper(state):
     hist = [e["value"] for e in state["equity"]]
     rows = "".join(
         f"<tr><td>{html.escape(p['name'])}</td><td>{p['shares']}株</td><td>{p['buy_price']:,.0f}円</td>"
-        f"<td>{p['buy_date']}</td></tr>" for p in state["positions"].values()) or \
-        "<tr><td colspan='4'>まだ持っている銘柄はありません</td></tr>"
+        f"<td>{p['buy_date']}</td><td>{p.get('stop', 0):,.0f}円</td></tr>" for p in state["positions"].values()) or \
+        "<tr><td colspan='5'>まだ持っている銘柄はありません</td></tr>"
     trades = "".join(
         f"<tr><td>{html.escape(t['name'])}</td><td>{t['sell_date']}</td><td>{t['pnl_pct']:+.1f}%</td>"
         f"<td>{html.escape(t['reason'])}</td></tr>" for t in reversed(state["trades"][-10:])) or \
@@ -75,7 +75,7 @@ def _paper(state):
             f"{ret:+.1f}%</span></div>{spark}<dl><dt>市場全体（TOPIX）をずっと保有</dt><dd>{bench:+.1f}%</dd>"
             f"<dt>現金</dt><dd>{state['cash']:,.0f} 円</dd><dt>売買した回数・勝率</dt>"
             f"<dd>{len(state['trades'])}回・{rate}</dd><dt>次の営業日の注文予定</dt><dd>{pend}</dd></dl>"
-            f"<table><tr><th>持っている銘柄</th><th>株数</th><th>買値</th><th>買った日</th></tr>{rows}</table>"
+            f"<table><tr><th>持っている銘柄</th><th>株数</th><th>買値</th><th>買った日</th><th>損切りライン</th></tr>{rows}</table>"
             + _ai(state) +
             f"<table><tr><th>最近売った銘柄</th><th>売った日</th><th>損益</th><th>理由</th></tr>{trades}</table></div>")
 
