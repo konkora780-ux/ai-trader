@@ -130,6 +130,7 @@ def never(x):
 #   regime : True = 市場全体（TOPIX）が200日平均より下の間は新しく買わない
 #   risk   : 0.01 = 損切りになったときの損失が資金の1%になるように買う量を決める（上限は1銘柄20万円）
 BASE = {"entry": pullback_in, "exit": pullback_out, "stop": ("pct", 0.10)}
+BREAKOUT = {"entry": breakout_in, "exit": never, "stop": ("atr", 2, 0.08), "partial": 2, "trail": ("ma", 20)}
 PRO_EXIT = {"stop": ("atr", 2, 0.10), "partial": 2, "trail": ("atr", 3)}
 RULES = [
     ("今のルール（押し目買い）", "75日平均より上でRSIが50を下回ったら買い、75を上回ったら売り、10%下がったら損切り", BASE),
@@ -141,7 +142,12 @@ RULES = [
     ("＋プロの出口一式＋地合い", "上に地合いフィルターも足す", {**BASE, **PRO_EXIT, "regime": True}),
     ("＋プロの出口一式＋リスク1%", "1回の損切りで失うのが資金の1%になるよう買う量を調整", {**BASE, **PRO_EXIT, "risk": 0.01}),
     ("ブレイクアウト（ミネルヴィニ型）", "強い上昇局面で20日高値を出来高増で超えたら買い。損切りATR×2（最大8%）、損切り幅の2倍で半分利確、残りは20日平均割れで売り",
-     {"entry": breakout_in, "exit": never, "stop": ("atr", 2, 0.08), "partial": 2, "trail": ("ma", 20)}),
+     BREAKOUT),
+    ("ブレイクアウト・分割利確なし", "ブレイクアウトの半分利確をやめ、全部を20日平均割れまで持つ", {**BREAKOUT, "partial": None}),
+    ("ブレイクアウト・出口を25日平均に", "残りを売る目安を25日平均割れにする（少し長く持つ）", {**BREAKOUT, "trail": ("ma", 25)}),
+    ("ブレイクアウト・損切り10%まで", "損切りの上限を8%から10%に広げる", {**BREAKOUT, "stop": ("atr", 2, 0.10)}),
+    ("ブレイクアウト・出来高確認なし", "出来高の増加を条件にしない", {**BREAKOUT, "entry": lambda x: trend_template(x) & cross_up(x["c"], x["high20"])}),
+    ("押し目買い＋ブレイクアウト併用", "どちらかの買いサインで買い、売りは買った理由の手法に従う（押し目買いを優先）", {"mix": [BASE, BREAKOUT]}),
     ("25日平均で反発（グランビル型）", "上昇局面で25日平均まで下げて反発したら買い。損切りATR×2、分割利確、残りは最高値からATR×3で売り",
      {"entry": ma25_bounce_in, "exit": never, "stop": ("atr", 2, 0.10), "partial": 2, "trail": ("atr", 3)}),
     ("短期急落の買い（コナーズ型）", "200日平均より上で2日RSIが10未満なら買い、5日平均を上回ったら売り、10%で損切り",
@@ -153,20 +159,22 @@ RULES = [
 def simulate(ind, px, picks, days, rule, regime_ok, capital, slots, cost=0.001):
     slot = capital / slots
     close, open_ = px["close"], px["open"]
-    entry = {c: rule["entry"](x).fillna(False) for c, x in ind.items()}
-    exit_ = {c: rule["exit"](x).fillna(False) for c, x in ind.items()}
+    subs = rule.get("mix", [rule])  # 「併用」は、買った理由ごとにその手法の出口を使う
+    entry = [{c: r["entry"](x).fillna(False) for c, x in ind.items()} for r in subs]
+    exit_ = [{c: r["exit"](x).fillna(False) for c, x in ind.items()} for r in subs]
     cash, pos, pending, watch = float(capital), {}, [], []
     equity, trades = [], []
     for d in days:
         watch = picks.get(d, watch)
         value_prev = cash + sum(p["n"] * p["last"] for p in pos.values())
         # 1. 前日に決めた注文を、今日の始値で約定
-        for side, code, frac in pending:
+        for side, code, frac, k in pending:
             p = open_.at[d, code]
             if not p == p:
                 continue
             if side == "buy" and code not in pos:
                 atr = ind[code]["atr"].iloc[ind[code]["atr"].index.get_indexer([d])[0] - 1]
+                rule = subs[k]
                 kind = rule["stop"]
                 stop = p * (1 - kind[1]) if kind[0] == "pct" else max(p - kind[1] * atr, p * (1 - kind[2]))
                 budget = min(slot, cash)
@@ -176,7 +184,7 @@ def simulate(ind, px, picks, days, rule, regime_ok, capital, slots, cost=0.001):
                 if n > 0:
                     cash -= n * p * (1 + cost)
                     pos[code] = {"n": n, "bp": p, "stop": stop, "risk": p - stop, "top": p,
-                                 "half": False, "last": p}
+                                 "half": False, "last": p, "k": k}
             elif side == "sell" and code in pos:
                 q = pos[code]
                 n = q["n"] if frac == 1 else q["n"] // 2
@@ -195,28 +203,29 @@ def simulate(ind, px, picks, days, rule, regime_ok, capital, slots, cost=0.001):
             c = close.at[d, code]
             if not c == c:
                 continue
-            x = ind[code]
+            x, rule = ind[code], subs[q["k"]]
             q["last"], q["top"] = c, max(q["top"], c)
-            sell = c <= q["stop"] or exit_[code].get(d, False)
+            sell = c <= q["stop"] or exit_[q["k"]][code].get(d, False)
             tr = rule.get("trail")
             if tr and tr[0] == "atr":
                 sell |= c <= q["top"] - tr[1] * x["atr"].get(d, np.nan)
             elif tr and tr[0] == "ma":
                 sell |= c < x["ma"][tr[1]].get(d, np.nan)
             if sell:
-                pending.append(("sell", code, 1))
+                pending.append(("sell", code, 1, q["k"]))
             elif rule.get("partial") and not q["half"] and c >= q["bp"] + rule["partial"] * q["risk"]:
-                pending.append(("sell", code, 0.5))
+                pending.append(("sell", code, 0.5, q["k"]))
         holding = len(pos) - sum(1 for s in pending if s[2] == 1)
-        if not rule.get("regime") or regime_ok.get(d, True):
-            for code in watch:
-                if holding >= slots:
-                    break
-                if code in pos or code not in entry:
-                    continue
-                if entry[code].get(d, False) and close.at[d, code] == close.at[d, code]:
-                    pending.append(("buy", code, 1))
+        for code in watch:
+            if holding >= slots:
+                break
+            if code in pos or code not in entry[0] or not close.at[d, code] == close.at[d, code]:
+                continue
+            for k, r in enumerate(subs):
+                if (not r.get("regime") or regime_ok.get(d, True)) and entry[k][code].get(d, False):
+                    pending.append(("buy", code, 1, k))
                     holding += 1
+                    break
         value = cash + sum(q["n"] * q["last"] for q in pos.values())
         equity.append((d, value, (value - cash) / value))
     eq = pd.DataFrame(equity, columns=["date", "value", "invested"]).set_index("date")
