@@ -1,0 +1,43 @@
+# Claude独自ルールの仮想運用（4者比較用）。既存の daily-signal とは別の記録（docs/claude_league/）です。
+# 実際の注文はしません。株価を読んで記録を書くだけです。
+name: claude-league
+
+on:
+  schedule:
+    - cron: "37 7 * * 1-5"   # 日本時間 16:37（月〜金）
+    - cron: "7 10 * * 1-5"   # 予備：日本時間 19:07
+    - cron: "37 13 * * 1-5"  # 予備：日本時間 22:37（処理済みの日は何もしない）
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-rwpwz5]   # 動作確認用（マージ前に外す）
+
+permissions:
+  contents: write
+
+concurrency:
+  group: claude-league
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: 動作確認（ブランチのときだけ。記録は保存しない）
+        if: github.event_name == 'push'
+        run: python claude_league/run.py --preview
+      - name: 判定と記録
+        if: github.event_name != 'push'
+        run: python claude_league/run.py
+      - name: 記録を保存
+        if: github.event_name != 'push'
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add docs/claude_league/
+          git commit -m "Claude独自ルールの仮想運用を記録" || echo "変更なし"
+          for i in 1 2 3; do git pull --rebase && git push && break; sleep 10; done
