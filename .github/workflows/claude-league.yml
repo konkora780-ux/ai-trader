@@ -29,7 +29,11 @@ jobs:
       - run: pip install -r requirements.txt
       - name: 動作確認（ブランチのときだけ。記録は保存しない）
         if: github.event_name == 'push'
-        run: python claude_league/run.py --preview
+        run: |
+          python claude_league/run.py --preview
+          python claude_league/run.py --backtest 2026-04-01,2026-12-04
+          python claude_league/run.py --backtest 2026-04-01,2026-08-31
+          python claude_league/run.py --backtest 2026-09-01,2026-12-04
       - name: 判定と記録
         if: github.event_name != 'push'
         run: python claude_league/run.py

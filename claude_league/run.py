@@ -249,7 +249,7 @@ def decide(state, d, ind, names, last_day):
 
     market = f"日経平均{n:,.0f}・200日平均{n200:,.0f}"
     stop_reason = None
-    if not (n > n200):
+    if RULE.get("market_filter", True) and not (n > n200):
         stop_reason = f"地合いが弱い（日経平均が200日平均以下：{market}）"
     elif dd <= -RULE["dd_brake"]:
         stop_reason = f"総資産が最高値から{dd * 100:.1f}%下落中のため新規買いを停止"
@@ -341,6 +341,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--sample", action="store_true")
     ap.add_argument("--today", help="動作確認用：この日を今日とみなす")
+    ap.add_argument("--backtest", help="動作確認用：開始日,終了日 で過去を試算（記録しない）")
     ap.add_argument("--preview", action="store_true", help="動作確認用：最新の日に始めたら何を注文するかを表示（記録しない）")
     args = ap.parse_args()
 
@@ -369,6 +370,25 @@ def main():
         print(f"対象{len(codes)}銘柄・{d:%Y-%m-%d} に始めた場合の判定:")
         for r in tmp["journal"]:
             print(r["区分"], r["コード"], r["銘柄名"], r["株数"], r["価格"], r["理由"], "|", r["出典・数値"])
+        return
+    if args.backtest:
+        s0, e0 = args.backtest.split(",")
+        for mf in (True, False):
+            RULE["market_filter"] = mf
+            st = {"cash": RULE["capital"], "positions": {}, "pending": [], "trades": [], "journal": [],
+                  "peak": RULE["capital"]}
+            eq = []
+            ds_list = [d for d in close["N225"].dropna().index if pd.Timestamp(s0) <= d <= pd.Timestamp(e0)]
+            for d in ds_list:
+                fill_orders(st, d.strftime("%Y-%m-%d"), open_.loc[d, codes], names)
+                eq.append(decide(st, d, ind, names, d == ds_list[-1])[0])
+            eq = pd.Series(eq)
+            n = close["N225"].loc[ds_list]
+            w = [t for t in st["trades"] if t["損益(円・費用込)"] > 0]
+            print(f"地合い判定{'あり' if mf else 'なし'}: 損益{eq.iloc[-1] / RULE['capital'] * 100 - 100:+.1f}% "
+                  f"最大下落{(eq / eq.cummax() - 1).min() * 100:.1f}% 取引{len(st['trades'])}件 勝ち{len(w)} "
+                  f"平均{np.mean([t['損益率(%)'] for t in st['trades']] or [0]):+.2f}% 日経{n.iloc[-1] / n.iloc[0] * 100 - 100:+.1f}%")
+        RULE["market_filter"] = True
         return
     now = pd.Timestamp(args.today) if args.today else pd.Timestamp.now(tz=JST).tz_localize(None)
     days = [d for d in close["N225"].dropna().index
