@@ -39,7 +39,7 @@ RULE = dict(
     max_hold=10,             # 保有10営業日で手じまい
     dd_brake=0.10,           # 総資産が最高値から10%以上減ったら、新しい買いを止める
 )
-DATA_START = "2025-06-01"
+DATA_START = os.environ.get("DATA_START", "2025-06-01")
 SOURCE = "Yahoo!ファイナンス日足（yfinance）"
 OUT = ROOT / "docs" / "claude_league"
 JST = "Asia/Tokyo"
@@ -112,6 +112,7 @@ def indicators(close, vol, codes):
     ind = {
         "close": c,
         "sma5": c.rolling(5).mean(),
+        "sma10": c.rolling(10).mean(),
         "sma50": c.rolling(50).mean(),
         "sma200": c.rolling(200).mean(),
         "ret120": c / c.shift(120) - 1,
@@ -178,6 +179,21 @@ def fill_orders(state, d, open_, names):
             log(state, d, "仮約定(買い)", code, name, shares, px, round(gross), f, o["reason"], f"{SOURCE}の始値")
 
 
+def exit_signal(p, c, s5, s10, r2):
+    """手じまいの合図。本番は 'sma5'（終値が5日平均を上回る）。ほかは過去の試算用。"""
+    p["high"] = max(p.get("high", p["price"]), c)
+    mode = RULE.get("exit", "sma5")
+    if mode == "sma5":
+        return c > s5
+    if mode == "sma10":
+        return c > s10
+    if mode == "rsi70":
+        return r2 > 70
+    if mode == "trail":
+        return c <= p["high"] * 0.90
+    return False
+
+
 def decide(state, d, ind, names, last_day):
     """この日の終値で、保有の売り・新しい買い・見送りを判定し、注文を記録する。"""
     def v(key, code):
@@ -215,7 +231,7 @@ def decide(state, d, ind, names, last_day):
             continue
         if c <= p["price"] * (1 - RULE["stop"]):
             reason = f"損切り（終値が買値から{(c / p['price'] - 1) * 100:.1f}%）"
-        elif c > s5:
+        elif exit_signal(p, c, s5, v("sma10", code), v("rsi2", code)):
             reason = "反発したので手じまい（終値が5日平均を上回った）"
         elif p["days"] >= RULE["max_hold"]:
             reason = f"時間切れ（保有{p['days']}営業日）"
@@ -373,8 +389,11 @@ def main():
         return
     if args.backtest:
         s0, e0 = args.backtest.split(",")
-        for mf in (True, False):
-            RULE["market_filter"] = mf
+        base = dict(RULE)
+        variants = json.loads(os.environ.get("VARIANTS", '[{"market_filter": true}, {"market_filter": false}]'))
+        for var in variants:
+            RULE.clear(); RULE.update(base); RULE.update(var)
+            mf = var
             st = {"cash": RULE["capital"], "positions": {}, "pending": [], "trades": [], "journal": [],
                   "peak": RULE["capital"]}
             eq = []
@@ -382,13 +401,15 @@ def main():
             for d in ds_list:
                 fill_orders(st, d.strftime("%Y-%m-%d"), open_.loc[d, codes], names)
                 eq.append(decide(st, d, ind, names, d == ds_list[-1])[0])
-            eq = pd.Series(eq)
+            eq = pd.Series(eq, index=ds_list)
             n = close["N225"].loc[ds_list]
+            yr = " ".join(f"{y}:{(g.iloc[-1] / g.iloc[0] - 1) * 100:+.0f}%/日経{(n[g.index].iloc[-1] / n[g.index].iloc[0] - 1) * 100:+.0f}%"
+                          for y, g in eq.groupby(eq.index.year))
             w = [t for t in st["trades"] if t["損益(円・費用込)"] > 0]
-            print(f"地合い判定{'あり' if mf else 'なし'}: 損益{eq.iloc[-1] / RULE['capital'] * 100 - 100:+.1f}% "
+            print(f"{json.dumps(mf, ensure_ascii=False)} {s0}〜{e0}: 損益{eq.iloc[-1] / RULE['capital'] * 100 - 100:+.1f}% "
                   f"最大下落{(eq / eq.cummax() - 1).min() * 100:.1f}% 取引{len(st['trades'])}件 勝ち{len(w)} "
-                  f"平均{np.mean([t['損益率(%)'] for t in st['trades']] or [0]):+.2f}% 日経{n.iloc[-1] / n.iloc[0] * 100 - 100:+.1f}%")
-        RULE["market_filter"] = True
+                  f"平均{np.mean([t['損益率(%)'] for t in st['trades']] or [0]):+.2f}% 日経{n.iloc[-1] / n.iloc[0] * 100 - 100:+.1f}% | {yr}")
+        RULE.clear(); RULE.update(base)
         return
     now = pd.Timestamp(args.today) if args.today else pd.Timestamp.now(tz=JST).tz_localize(None)
     days = [d for d in close["N225"].dropna().index

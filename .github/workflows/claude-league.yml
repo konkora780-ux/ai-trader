@@ -31,9 +31,12 @@ jobs:
         if: github.event_name == 'push'
         run: |
           python claude_league/run.py --preview
-          python claude_league/run.py --backtest 2026-04-01,2026-12-04
-          python claude_league/run.py --backtest 2026-04-01,2026-08-31
-          python claude_league/run.py --backtest 2026-09-01,2026-12-04
+          DATA_START=2021-01-01 python claude_league/run.py --backtest 2022-01-04,2026-12-04
+        env:
+          VARIANTS: >-
+            [{"market_filter": true}, {"market_filter": false}, {"exit": "sma10", "max_hold": 15},
+             {"rsi_buy": 5}, {"exit": "trail", "max_hold": 40}, {"exit": "trail", "max_hold": 40, "market_filter": false},
+             {"exit": "rsi70"}, {"rs_top": 0.1}]
       - name: 判定と記録
         if: github.event_name != 'push'
         run: python claude_league/run.py
