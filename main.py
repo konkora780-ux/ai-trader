@@ -63,7 +63,7 @@ def main():
         print(f"最新の取引日（{latest}）はすでに処理済み、または東証が休みのため、判定・仮想売買・通知を休みます。")
         return
 
-    results, combined, sells, ai_log = [], {}, {}, []
+    results, combined, sells, ai_log, sigs = [], {}, {}, [], {}
     # 持っている銘柄は「買ったときのルール」の売りサインで売る。切り替え前に買った銘柄・出した注文は押し目買いのルール
     used = [p.get("rule", "pullback") for p in held.values()] + \
         [o.get("rule", "pullback") for o in pend if o["side"] == "buy"]
@@ -82,6 +82,7 @@ def main():
             close = prices[code].dropna()
             extra = {"volume": volumes[code].reindex(close.index)} if "volume" in signature(func).parameters else {}
             sig = func(close, **params, **extra)
+            sigs.setdefault(key, {})[code] = sig  # 取りこぼした日をさかのぼって処理するときに使う
             today = int(sig.iloc[-1]) if sig.index[-1] == prices.index[-1] else 0
             if today == -1:
                 sells[key].add(code)
@@ -98,17 +99,34 @@ def main():
             results.append((title, rows))
 
     # 今日の判断（買い・売り・保有継続・様子見）と、買うときの損切りの幅（ATR）
-    atr = {}
+    atr, atr_all = {}, {}
     for code in codes:
         if code in prices and not prices[code].dropna().empty:
-            atr[code] = float(atr_values(prices[code], highs[code], lows[code]).iloc[-1])
+            atr_all[code] = atr_values(prices[code], highs[code], lows[code])
+            atr[code] = float(atr_all[code].iloc[-1])
 
     # 仮想売買
     day = prices.index[-1].strftime("%Y-%m-%d")
     last_close = prices.iloc[-1].to_dict()
     last_open = opens.iloc[-1].to_dict()
     state = paper.load(paper_path, cfg["paper"]["capital"], day, last_close[paper.BENCH])
-    events = paper.step(state, day, last_close, last_open, combined, names, cfg["paper"],
+    # 取りこぼした取引日（深夜の実行でその日の株価がまだ取れず休んだ日など）を、古い順にさかのぼって処理する。
+    # こうすると、実行が遅れても1日も飛ばさずに仮想売買と記録が続く（さかのぼるのは最大10日分）。
+    events = []
+    if done:
+        missed = [d for d in prices.index[:-1] if d.strftime("%Y-%m-%d") > done][-10:]
+        rule = cfg["strategies"][0]
+        for d in missed:
+            ds = d.strftime("%Y-%m-%d")
+            buys_d = {c: 1 for c, sg in sigs.get(rule, {}).items() if d in sg.index and sg.loc[d] == 1}
+            sells_d = {k: {c for c, sg in v.items() if d in sg.index and sg.loc[d] == -1} for k, v in sigs.items()}
+            atr_d = {c: float(a.loc[d]) for c, a in atr_all.items() if d in a.index}
+            ev = paper.step(state, ds, prices.loc[d].to_dict(), opens.loc[d].to_dict(), buys_d, names,
+                            cfg["paper"], atr=atr_d, rule=rule, sells=sells_d)
+            journal.log_signals(state, ds, buys_d, names, rule, prices, volumes, highs, lows, at=d)
+            events += [f"（{ds[5:]}分）{e}" for e in ev if not e.startswith("📝")]
+            print(f"取りこぼしていた {ds} を処理しました")
+    events += paper.step(state, day, last_close, last_open, combined, names, cfg["paper"],
                         atr=atr, rule=cfg["strategies"][0], sells=sells)
     # 取引の記録：買った・売ったときの様子を書き足し、全取引を表（CSV）に書き出す
     journal.fill(state, prices, volumes, highs, lows)
