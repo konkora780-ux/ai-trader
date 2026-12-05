@@ -33,10 +33,12 @@ RULE = dict(
     max_new=2,               # 1日に新しく買う注文は最大2銘柄
     limit=1.02,              # 買いは「シグナル日の終値×1.02」までの指値。始値がこれより高ければ未約定
     turnover=2e9,            # 20日平均の売買代金が20億円以上
-    rs_top=0.30,             # 120営業日の値上がり率が、対象の中で上位30%
+    rs_top=0.10,             # 120営業日の値上がり率が、対象の中で上位10%
+    rs_keep=0.30,            # 保有中に上位30%から外れたら売る
     rsi_buy=10,              # 2日RSIが10以下（短期の売られすぎ）
     stop=0.07,               # 終値が買値から7%以上下落 → 損切り
-    max_hold=10,             # 保有10営業日で手じまい
+    max_hold=60,             # 保有60営業日で手じまい（比較期間より長いので、実際はほぼ使わない）
+    exit="mom",              # 手じまい：勢いが落ちた（上位30%外）か、50日平均割れ
     dd_brake=0.10,           # 総資産が（ブレーキ用の）最高値から10%以上減ったら、新しい買いを10営業日止める
     brake_days=10,           # 止めた後は、その時点の総資産を新しい基準にして再開
 )
@@ -181,9 +183,9 @@ def fill_orders(state, d, open_, names):
 
 
 def exit_signal(p, c, s5, s10, r2, rs=np.nan, s50=np.nan):
-    """手じまいの合図。本番は 'sma5'（終値が5日平均を上回る）。ほかは過去の試算用。"""
+    """手じまいの合図。本番は 'mom'（勢いが落ちた）。ほかは過去の試算で比べた案。"""
     p["high"] = max(p.get("high", p["price"]), c)
-    mode = RULE.get("exit", "sma5")
+    mode = RULE["exit"]
     if mode == "sma5":
         return c > s5
     if mode == "sma10":
@@ -191,7 +193,7 @@ def exit_signal(p, c, s5, s10, r2, rs=np.nan, s50=np.nan):
     if mode == "rsi70":
         return r2 > 70
     if mode == "mom":
-        return rs > 0.30 or c < s50
+        return rs > RULE["rs_keep"] or c < s50
     if mode == "trail":
         return c <= p["high"] * 0.90
     return False
@@ -237,7 +239,8 @@ def decide(state, d, ind, names, last_day):
     selling = set()
     for code, p in state["positions"].items():
         c, s5 = v("close", code), v("sma5", code)
-        basis = f"終値{c:,.1f}・5日平均{s5:,.1f}・買値{p['price']:,.1f}・保有{p['days']}日"
+        basis = (f"終値{c:,.1f}・買値{p['price']:,.1f}・120日騰落の順位 上位{v('rs_rank', code) * 100:.0f}%・"
+                 f"50日平均{v('sma50', code):,.1f}・保有{p['days']}日")
         reason = None
         if pd.isna(c):
             reason_keep = "終値を確認できないため判定を見送り"
@@ -246,7 +249,8 @@ def decide(state, d, ind, names, last_day):
         if c <= p["price"] * (1 - RULE["stop"]):
             reason = f"損切り（終値が買値から{(c / p['price'] - 1) * 100:.1f}%）"
         elif exit_signal(p, c, s5, v("sma10", code), v("rsi2", code), v("rs_rank", code), v("sma50", code)):
-            reason = "反発したので手じまい（終値が5日平均を上回った）"
+            reason = (f"勢いが落ちたので手じまい（120日騰落の順位 上位{v('rs_rank', code) * 100:.0f}%・"
+                      f"50日平均{v('sma50', code):,.1f}）") if RULE["exit"] == "mom" else "手じまいの合図"
         elif p["days"] >= RULE["max_hold"]:
             reason = f"時間切れ（保有{p['days']}営業日）"
         if reason:
@@ -299,7 +303,7 @@ def decide(state, d, ind, names, last_day):
         name = names.get(code, "")
         c = v("close", code)
         if bought >= RULE["max_new"] or slots <= 0:
-            log(state, d, "見送る", code, name, reason="空き枠なし（最大5銘柄・1日2銘柄まで）", basis=basis(code))
+            log(state, d, "見送る", code, name, reason="空き枠なし（最大5銘柄・1日に新しく買うのは2銘柄まで）", basis=basis(code))
             continue
         limit = round(c * RULE["limit"], 1)
         budget = min(equity * RULE["slot"], cash_left)
@@ -312,7 +316,7 @@ def decide(state, d, ind, names, last_day):
         slots -= 1
         bought += 1
         state["pending"].append({"side": "buy", "code": code, "name": name, "shares": shares, "limit": limit,
-                                 "reason": "強い上昇トレンド中の短期の押し目（2日RSI≦10）"})
+                                 "reason": "勢い上位10%の銘柄の短期の押し目（2日RSI≦10）"})
         log(state, d, "買う(注文)", code, name, shares, limit, round(limit * shares),
             reason=f"押し目買い→翌営業日の始値、指値{limit:,.1f}円まで", basis=basis(code) + "・" + market)
     return equity, dd

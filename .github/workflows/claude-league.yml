@@ -32,11 +32,10 @@ jobs:
         run: |
           python claude_league/run.py --preview
           DATA_START=2021-01-01 python claude_league/run.py --backtest 2022-01-04,2026-12-04
+          DATA_START=2021-01-01 python claude_league/run.py --backtest 2022-01-04,2023-12-29
         env:
           VARIANTS: >-
-            [{"rs_top": 0.1, "exit": "mom", "max_hold": 60}, {"rs_top": 0.2, "exit": "mom", "max_hold": 60},
-             {"entry": "mom", "rs_top": 0.1, "exit": "mom", "max_hold": 60, "dd_brake": 0.07},
-             {"entry": "mom", "rs_top": 0.2, "exit": "mom", "max_hold": 60}]
+            [{}, {"rs_top": 0.3, "exit": "sma5", "max_hold": 10}, {"entry": "mom", "rs_top": 0.1}]
       - name: 判定と記録
         if: github.event_name != 'push'
         run: python claude_league/run.py
