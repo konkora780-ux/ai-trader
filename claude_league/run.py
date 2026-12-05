@@ -37,7 +37,8 @@ RULE = dict(
     rsi_buy=10,              # 2日RSIが10以下（短期の売られすぎ）
     stop=0.07,               # 終値が買値から7%以上下落 → 損切り
     max_hold=10,             # 保有10営業日で手じまい
-    dd_brake=0.10,           # 総資産が最高値から10%以上減ったら、新しい買いを止める
+    dd_brake=0.10,           # 総資産が（ブレーキ用の）最高値から10%以上減ったら、新しい買いを10営業日止める
+    brake_days=10,           # 止めた後は、その時点の総資産を新しい基準にして再開
 )
 DATA_START = os.environ.get("DATA_START", "2025-06-01")
 SOURCE = "Yahoo!ファイナンス日足（yfinance）"
@@ -214,6 +215,17 @@ def decide(state, d, ind, names, last_day):
     equity = state["cash"] + value
     state["peak"] = max(state.get("peak", RULE["capital"]), equity)
     dd = equity / state["peak"] - 1
+    # 損失ブレーキ（止めっぱなしにならないよう、10営業日後に基準を置き直して再開）
+    state["brake_peak"] = max(state.get("brake_peak", RULE["capital"]), equity)
+    brake = False
+    if state.get("brake_left", 0) > 0:
+        state["brake_left"] -= 1
+        brake = True
+        if state["brake_left"] == 0:
+            state["brake_peak"] = equity
+    elif equity <= state["brake_peak"] * (1 - RULE["dd_brake"]):
+        state["brake_left"] = RULE["brake_days"]
+        brake = True
 
     if last_day:
         for code, p in state["positions"].items():
@@ -270,8 +282,8 @@ def decide(state, d, ind, names, last_day):
     stop_reason = None
     if RULE.get("market_filter", True) and not (n > n200):
         stop_reason = f"地合いが弱い（日経平均が200日平均以下：{market}）"
-    elif dd <= -RULE["dd_brake"]:
-        stop_reason = f"総資産が最高値から{dd * 100:.1f}%下落中のため新規買いを停止"
+    elif brake:
+        stop_reason = f"損失ブレーキ中（総資産が基準から10%以上減ったため10営業日は新規買いを停止、あと{state['brake_left']}日）"
     if not cands:
         log(state, d, "見送る", reason="買いの条件をすべて満たす銘柄がない", basis=market)
         return equity, dd
