@@ -249,8 +249,12 @@ def decide(state, d, ind, names, last_day):
         if c <= p["price"] * (1 - RULE["stop"]):
             reason = f"損切り（終値が買値から{(c / p['price'] - 1) * 100:.1f}%）"
         elif exit_signal(p, c, s5, v("sma10", code), v("rsi2", code), v("rs_rank", code), v("sma50", code)):
-            reason = (f"勢いが落ちたので手じまい（120日騰落の順位 上位{v('rs_rank', code) * 100:.0f}%・"
-                      f"50日平均{v('sma50', code):,.1f}）") if RULE["exit"] == "mom" else "手じまいの合図"
+            if RULE["exit"] != "mom":
+                reason = "手じまいの合図"
+            elif c < v("sma50", code):
+                reason = "勢いが落ちたので手じまい（終値が50日平均を割った）"
+            else:
+                reason = f"勢いが落ちたので手じまい（120日騰落の順位が上位{v('rs_rank', code) * 100:.0f}%に下がった）"
         elif p["days"] >= RULE["max_hold"]:
             reason = f"時間切れ（保有{p['days']}営業日）"
         if reason:
