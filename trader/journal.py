@@ -156,12 +156,12 @@ SIGNAL_COLUMNS = [("サインの日", "date"), ("銘柄コード", "code"), ("�
                   ("20日間の最高(%)", "best20"), ("20日間の最低(%)", "worst20")]
 
 
-def log_signals(state, day, buys, names, rule, prices, volumes, highs, lows):
-    """今日の買いサインを全部記録する（同じ日・同じ銘柄は1回だけ）。"""
+def log_signals(state, day, buys, names, rule, prices, volumes, highs, lows, at=None):
+    """その日の買いサインを全部記録する（同じ日・同じ銘柄は1回だけ）。at：さかのぼって処理する日。"""
     log = state.setdefault("signals", [])
     seen = {(s["date"], s["code"]) for s in log}
     pend = {o["code"] for o in state["pending"] if o["side"] == "buy"}
-    d = prices.index[-1]
+    d = prices.index[-1] if at is None else at
     for code, sig in buys.items():
         if sig != 1 or (day, code) in seen:
             continue
