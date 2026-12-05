@@ -179,7 +179,7 @@ def fill_orders(state, d, open_, names):
             log(state, d, "仮約定(買い)", code, name, shares, px, round(gross), f, o["reason"], f"{SOURCE}の始値")
 
 
-def exit_signal(p, c, s5, s10, r2):
+def exit_signal(p, c, s5, s10, r2, rs=np.nan, s50=np.nan):
     """手じまいの合図。本番は 'sma5'（終値が5日平均を上回る）。ほかは過去の試算用。"""
     p["high"] = max(p.get("high", p["price"]), c)
     mode = RULE.get("exit", "sma5")
@@ -189,6 +189,8 @@ def exit_signal(p, c, s5, s10, r2):
         return c > s10
     if mode == "rsi70":
         return r2 > 70
+    if mode == "mom":
+        return rs > 0.30 or c < s50
     if mode == "trail":
         return c <= p["high"] * 0.90
     return False
@@ -231,7 +233,7 @@ def decide(state, d, ind, names, last_day):
             continue
         if c <= p["price"] * (1 - RULE["stop"]):
             reason = f"損切り（終値が買値から{(c / p['price'] - 1) * 100:.1f}%）"
-        elif exit_signal(p, c, s5, v("sma10", code), v("rsi2", code)):
+        elif exit_signal(p, c, s5, v("sma10", code), v("rsi2", code), v("rs_rank", code), v("sma50", code)):
             reason = "反発したので手じまい（終値が5日平均を上回った）"
         elif p["days"] >= RULE["max_hold"]:
             reason = f"時間切れ（保有{p['days']}営業日）"
@@ -253,9 +255,10 @@ def decide(state, d, ind, names, last_day):
             continue
         ok = (v("turnover", code) >= RULE["turnover"] and c > v("sma200", code)
               and v("sma50", code) > v("sma200", code) and v("rs_rank", code) <= RULE["rs_top"]
-              and v("rsi2", code) <= RULE["rsi_buy"])
+              and (v("rsi2", code) <= RULE["rsi_buy"] if RULE.get("entry", "rsi2") == "rsi2" else True))
         if ok:
-            cands.append((v("rsi2", code), -v("ret120", code), code))
+            key = v("rsi2", code) if RULE.get("entry", "rsi2") == "rsi2" else 0
+            cands.append((key, -v("ret120", code), code))
     cands.sort()
 
     def basis(code):
