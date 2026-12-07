@@ -1,34 +1,118 @@
 {
  "start_date": "2026-11-20",
  "capital": 1000000,
- "cash": 403301.89800000004,
+ "cash": 204084.88000000006,
  "positions": {
   "2222": {
    "name": "寿スピリッツ",
    "shares": 72,
    "buy_price": 2774.5,
-   "buy_date": "2026-11-25"
+   "buy_date": "2026-11-25",
+   "rule": "pullback",
+   "stop": 2497.1,
+   "entry": {
+    "date": "2026-11-24",
+    "close": 2762.5,
+    "rsi": 49.2,
+    "ma20": -0.9,
+    "ma75": 4.5,
+    "ma200": 19.7,
+    "high20": -9.3,
+    "ret5": -7.0,
+    "ret20": 7.2,
+    "trend": true,
+    "vol": 0.73,
+    "atr": 3.36,
+    "tpx_ma75": -6.3,
+    "tpx_ret5": -3.7,
+    "tpx_up": false,
+    "nk_ma75": -6.4,
+    "nk_ret5": -2.0
+   }
   },
   "2501": {
    "name": "サッポロビール",
    "shares": 94,
    "buy_price": 2111.0,
-   "buy_date": "2026-12-02"
+   "buy_date": "2026-12-02",
+   "rule": "pullback",
+   "stop": 1899.9,
+   "entry": {
+    "date": "2026-12-01",
+    "close": 2148.5,
+    "rsi": 49.6,
+    "ma20": -3.3,
+    "ma75": 8.1,
+    "ma200": 15.9,
+    "high20": -8.9,
+    "ret5": -1.2,
+    "ret20": 9.1,
+    "trend": true,
+    "vol": 0.79,
+    "atr": 4.24,
+    "tpx_ma75": -2.4,
+    "tpx_ret5": 3.8,
+    "tpx_up": true,
+    "nk_ma75": -3.1,
+    "nk_ret5": 3.0
+   }
   },
   "3391": {
    "name": "ツルハホールディングス",
    "shares": 84,
    "buy_price": 2356.0,
-   "buy_date": "2026-12-02"
+   "buy_date": "2026-12-02",
+   "rule": "pullback",
+   "stop": 2120.4,
+   "entry": {
+    "date": "2026-12-01",
+    "close": 2388.0,
+    "rsi": 49.1,
+    "ma20": -2.7,
+    "ma75": 3.8,
+    "ma200": 5.6,
+    "high20": -7.6,
+    "ret5": -1.7,
+    "ret20": 6.8,
+    "trend": false,
+    "vol": 1.27,
+    "atr": 3.06,
+    "tpx_ma75": -2.4,
+    "tpx_ret5": 3.8,
+    "tpx_up": true,
+    "nk_ma75": -3.1,
+    "nk_ret5": 3.0
+   }
+  },
+  "7951": {
+   "name": "7951",
+   "shares": 151,
+   "buy_price": 1318.0,
+   "buy_date": "2026-12-04",
+   "rule": "pullback",
+   "stop": 1186.2,
+   "entry": {
+    "date": "2026-12-03",
+    "close": 1318.5,
+    "rsi": 49.9,
+    "ma20": -1.3,
+    "ma75": 3.4,
+    "ma200": 10.2,
+    "high20": -7.0,
+    "ret5": -6.1,
+    "ret20": 4.3,
+    "trend": true,
+    "vol": 0.59,
+    "atr": 2.91,
+    "tpx_ma75": -0.5,
+    "tpx_ret5": 6.1,
+    "tpx_up": true,
+    "nk_ma75": -0.8,
+    "nk_ret5": 7.1
+   }
   }
  },
- "pending": [
-  {
-   "side": "buy",
-   "code": "7951",
-   "reason": "買いサイン"
-  }
- ],
+ "pending": [],
  "trades": [],
  "equity": [
   {
@@ -70,9 +154,20 @@
    "date": "2026-12-03",
    "value": 1016966,
    "bench": 1084412
+  },
+  {
+   "date": "2026-12-04",
+   "value": 1028099,
+   "bench": 1064733
+  },
+  {
+   "date": "2026-12-07",
+   "value": 1025077,
+   "bench": 1059555
   }
  ],
- "last_date": "2026-12-03",
+ "last_date": "2026-12-07",
  "bench_units": 2589.3318705125453,
- "ai_log": []
+ "ai_log": [],
+ "signals": []
 }
