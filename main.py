@@ -38,6 +38,9 @@ def main():
     for c, p in held.items():
         names.setdefault(c, p["name"])
     pend = paper.load(paper_path, 0, "", 1)["pending"] if paper_path.exists() else []
+    for o in pend:  # 週末に銘柄を選び直して一覧から外れた銘柄も、注文に残した名前で表示する
+        if o.get("name"):
+            names.setdefault(o["code"], o["name"])
     # 過去の買いサインで、その後の値動きをまだ記録できていない銘柄も取る
     waiting = journal.waiting_codes(paper.load(paper_path, 0, "", 1)) if paper_path.exists() else []
     codes = list(dict.fromkeys([str(s["code"]) for s in stocks] + list(held) + [o["code"] for o in pend] + waiting

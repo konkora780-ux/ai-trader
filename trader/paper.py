@@ -97,7 +97,8 @@ def step(state, today, close, open_, signals, names, pcfg, cost_pct=0.1, atr=Non
     holding = len(state["positions"]) - sum(1 for o in state["pending"] if o["side"] == "sell")
     for code, sig in signals.items():
         if sig == 1 and code not in state["positions"] and holding < pcfg["max_positions"]:
-            state["pending"].append({"side": "buy", "code": code, "reason": "買いサイン", "rule": rule,
+            state["pending"].append({"side": "buy", "code": code, "name": names.get(code, code),
+                                     "reason": "買いサイン", "rule": rule,
                                      "atr": round(atr[code], 2) if atr.get(code) == atr.get(code) and code in atr else None})
             holding += 1
     for o in state["pending"]:
