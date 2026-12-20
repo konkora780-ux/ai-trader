@@ -1,41 +1,41 @@
 watchlist:
+- code: '9602'
+  name: 東宝
+- code: '6869'
+  name: シスメックス
 - code: '4503'
   name: アステラス製薬
 - code: '7267'
   name: 本田技研工業
 - code: '4612'
   name: 日本ペイントホールディングス
-- code: '6869'
-  name: シスメックス
-- code: '9602'
-  name: 東宝
-- code: '5401'
-  name: 日本製鉄
-- code: '3402'
-  name: 東レ
 - code: '4912'
   name: ライオン
-- code: '4689'
-  name: ＬＩＮＥヤフー
-- code: '8001'
-  name: 伊藤忠商事
 - code: '4680'
   name: ラウンドワン
 - code: '9009'
   name: 京成電鉄
-- code: '2331'
-  name: ＡＬＳＯＫ
-- code: '4568'
-  name: 第一三共
-- code: '7269'
-  name: スズキ
+- code: '4689'
+  name: ＬＩＮＥヤフー
 - code: '3064'
   name: ＭｏｎｏｔａＲＯ
+- code: '3402'
+  name: 東レ
+- code: '2331'
+  name: ＡＬＳＯＫ
+- code: '3086'
+  name: Ｊ．フロント　リテイリング
+- code: '5401'
+  name: 日本製鉄
+- code: '2502'
+  name: アサヒグループホールディングス
+- code: '4568'
+  name: 第一三共
 - code: '9064'
   name: ヤマトホールディングス
 - code: '3635'
   name: コーエーテクモホールディングス
-- code: '2502'
-  name: アサヒグループホールディングス
-- code: '8113'
-  name: ユニ・チャーム
+- code: '8766'
+  name: 東京海上ホールディングス
+- code: '9831'
+  name: ヤマダホールディングス
